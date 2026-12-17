@@ -10,7 +10,7 @@ exports.addScore = functions.https.onCall(async (data, context) => {
   }
   
   const uid = context.auth.uid;
-  const { amount, clickPower, timestamp, hash } = data;
+  const { amount, clickPower, timestamp } = data;
   
   // Валидация входных данных
   if (!amount || amount <= 0 || amount > 1000) {
@@ -68,7 +68,7 @@ exports.addScore = functions.https.onCall(async (data, context) => {
   });
   
   // Логирование для аналитики
-  await admin.database().ref(`clicks/${uid}`).push({
+  await admin.database().ref(`analytics/clicks/${uid}`).push({
     amount,
     clickPower: serverClickPower,
     timestamp: now,
@@ -92,7 +92,7 @@ exports.verifyIntegrity = functions.https.onCall(async (data, context) => {
     .ref(`leaderboard/${uid}`)
     .once('value');
   
-  const userData = userSnapshot.val();
+  const userData = userSnapshot.val() || {};
   
   // Проверка на аномалии
   const checks = {
