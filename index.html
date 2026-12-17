@@ -2820,6 +2820,12 @@
           showMessage(`${t('welcomeBack')}, ${displayName}!`);
         }
         
+        const banSnap = await db.ref(`banned/${uid}`).once('value');
+        if (banSnap.exists()) {
+          showMessage('🚫 ' + (t('banned') || 'You are banned'));
+          return;
+        }
+
         user = { uid, tgUid: 'tg_' + tgId, displayName };
         Analytics.trackAuthSuccess(uid);
         
@@ -2842,6 +2848,12 @@
       try {
         const userSnap = await db.ref(`users/${session.uid}`).once('value');
         if (!userSnap.exists()) { localStorage.removeItem('cryptoClickerSession'); return false; }
+        const banSnap = await db.ref(`banned/${session.uid}`).once('value');
+        if (banSnap.exists()) {
+          localStorage.removeItem('cryptoClickerSession');
+          showMessage('🚫 ' + (t('banned') || 'You are banned'));
+          return false;
+        }
         user = { uid: session.uid, tgUid: 'tg_' + session.tgId, displayName: userSnap.val().display_name || t('player') };
         Analytics.trackAuthSuccess(user.uid);
         
@@ -2866,6 +2878,7 @@
       updateAdTaskUI();
       checkAdCrystalTaskCompletion();
       startFarmSystem();
+      setupAdminNotifications();
       
       checkAchievements();
       
@@ -3049,6 +3062,7 @@
         crystals: crystals,
         clickPower: clickPower,
         totalClicks: totalClicks,
+        level: getPlayerLevel(),
         autoclickerLevel: autoclickerLevel,
         hasResonance: hasResonance,
         autoclickActive: autoclickActive,
@@ -3892,6 +3906,16 @@
     window.claimDailyStreak = claimDailyStreak;
 
     // ==================== MINING FARM SYSTEM (OFFLINE SUPPORT) ====================
+    function setupAdminNotifications() {
+      if (!user) return;
+      db.ref('notifications').limitToLast(1).on('child_added', snap => {
+        const n = snap.val();
+        if (n && n.message && n.timestamp && Date.now() - n.timestamp < 120000) {
+          showMessage('\u{1F4E2} ' + (n.title ? n.title + ': ' : '') + n.message);
+        }
+      });
+    }
+
     function startFarmSystem() {
       if (farmTickInterval) clearInterval(farmTickInterval);
       if (energyRegenInterval) clearInterval(energyRegenInterval);
