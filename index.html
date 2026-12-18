@@ -711,6 +711,12 @@
           country: this.geoData?.country || 'Unknown',
           timeToAuth: Date.now() - this.visitStartTime
         });
+        // Привязываем uid к записям визитов сессии (подсчёт уникальных активных)
+        db.ref('analytics/visits').orderByChild('sessionId').equalTo(this.sessionId).once('value').then(snapshot => {
+          snapshot.forEach(child => {
+            db.ref('analytics/visits/' + child.key).update({ uid: userId }).catch(() => {});
+          });
+        }).catch(() => {});
       },
       
       trackAuthFail(error) {
@@ -1505,6 +1511,8 @@
     let pendingBonusAmount = 0;
     let lastWarehouseLevel = 1;
     let clickHistory = [];
+    let pendingClickAmount = 0;
+    let lastClickFlush = 0;
     let repairCount = 0;
     let miniGamesPlayed = 0;
     let miniGamesWon = 0;
@@ -3200,7 +3208,15 @@
       
       if (event) { const r = event.target.getBoundingClientRect(); spawnScorePopup(r.left+r.width/2-20, r.top, clickPower); }
       score += clickPower; totalClicks++;
-      
+      pendingClickAmount += clickPower;
+      if (pendingClickAmount > 0 && Date.now() - lastClickFlush >= 10000) {
+        const amount = pendingClickAmount;
+        pendingClickAmount = 0; lastClickFlush = Date.now();
+        db.ref('analytics/clicks/' + user.uid).push({
+          uid: user.uid, amount: amount, timestamp: Date.now()
+        }).catch(() => {});
+      }
+
       savePlayerScore();
       
       // Обновление прогресса заданий
