@@ -675,8 +675,12 @@
       document.getElementById('totalVisits').textContent = visitList.length;
       
       const last24h = Date.now() - 86400000;
-      const activeVisits = visitList.filter(v => v.timestamp > last24h);
-      document.getElementById('active24h').textContent = activeVisits.length;
+      // Уникальные активные пользователи за 24ч (по uid, для анонимов — по sessionId)
+      const activeUids = new Set();
+      visitList.filter(v => v.timestamp > last24h).forEach(v => {
+        activeUids.add(v.uid || v.sessionId);
+      });
+      document.getElementById('active24h').textContent = activeUids.size;
       
       const telegramCount = visitList.filter(v => v.isTelegram).length;
       const browserCount = visitList.filter(v => !v.isTelegram).length;
@@ -1463,20 +1467,26 @@
     async function loadClicksPerMinute() {
       try {
         const snapshot = await db.ref('analytics/clicks').once('value');
-        const clicks = snapshot.val() || {};
-        const clickTimes = Object.values(clicks).map(c => c.timestamp).filter(t => t);
-        // Вычисляем среднее количество кликов в минуту за последний час
+        const byUser = snapshot.val() || {};
+        const clickEvents = [];
+        Object.values(byUser).forEach(userClicks => {
+          Object.values(userClicks || {}).forEach(c => {
+            if (c && c.timestamp) clickEvents.push(c);
+          });
+        });
+        // Среднее количество кликов в минуту за последний час
         const now = Date.now();
         const lastHour = now - 3600000;
-        const recent = clickTimes.filter(t => t > lastHour);
-        const cpm = recent.length > 0 ? Math.round(recent.length / 60) : 0;
-        
-        // График CPM по времени (например, за последние 24 часа по часам)
+        const recentAmount = clickEvents
+          .filter(c => c.timestamp > lastHour)
+          .reduce((a, c) => a + (c.amount || 1), 0);
+        const cpm = Math.round(recentAmount / 60);
+
+        // График кликов по времени (за последние 24 часа по часам)
         const hourClicks = new Array(24).fill(0);
-        clickTimes.forEach(t => {
-          const dt = new Date(t);
-          if (now - t <= 86400000) {
-            hourClicks[dt.getHours()]++;
+        clickEvents.forEach(c => {
+          if (now - c.timestamp <= 86400000) {
+            hourClicks[new Date(c.timestamp).getHours()] += (c.amount || 1);
           }
         });
         const ctx = document.getElementById('cpmChart').getContext('2d');
@@ -1631,13 +1641,20 @@
         const visits = visitsSnap.val() || {};
         const now = Date.now();
         const fiveMinAgo = now - 300000;
-        const active5min = Object.values(visits).filter(v => v.timestamp > fiveMinAgo).length;
-        document.getElementById('rtActive5min').textContent = active5min;
+        const active5Set = new Set();
+        Object.values(visits).filter(v => v.timestamp > fiveMinAgo).forEach(v => {
+          active5Set.add(v.uid || v.sessionId);
+        });
+        document.getElementById('rtActive5min').textContent = active5Set.size;
         
-        // Текущие сессии (предположим, есть узел sessions)
-        const sessionsSnap = await db.ref('sessions').once('value');
-        const sessions = sessionsSnap.val() || {};
-        document.getElementById('rtSessions').textContent = Object.keys(sessions).length;
+        // Текущие сессии: уникальные sessionId из time_spent за последние 5 минут
+        const tsSnapNow = await db.ref('analytics/time_spent').once('value');
+        const tsNow = tsSnapNow.val() || {};
+        const liveSessions = new Set();
+        Object.values(tsNow).forEach(r => {
+          if (r && r.sessionId && r.timestamp > fiveMinAgo) liveSessions.add(r.sessionId);
+        });
+        document.getElementById('rtSessions').textContent = liveSessions.size;
         
         // Пиковая нагрузка за последние 24 часа (максимальное количество визитов в час)
         const hourVisits = new Array(24).fill(0);
@@ -1651,11 +1668,16 @@
         // Также обновим карточку "Пиковая нагрузка (24ч)"
         document.getElementById('peakLoad').textContent = Math.max(...hourVisits);
         
-        // Среднее время сессии (если есть данные в analytics/sessions)
-        const sessDataSnap = await db.ref('analytics/sessions').once('value');
-        const sessData = sessDataSnap.val() || {};
-        const durations = Object.values(sessData).map(s => s.duration).filter(d => d);
-        const avgDuration = durations.length > 0 ? Math.round(durations.reduce((a,b)=>a+b,0)/durations.length / 60) : 0;
+        // Среднее время сессии: клиент пишет в analytics/time_spent (поле timeSpent, мс)
+        const sessTotals = {};
+        Object.values(tsNow).forEach(r => {
+          if (r && r.sessionId && r.timeSpent) {
+            sessTotals[r.sessionId] = Math.max(sessTotals[r.sessionId] || 0, r.timeSpent);
+          }
+        });
+        const totals = Object.values(sessTotals);
+        const avgDuration = totals.length > 0
+          ? Math.round(totals.reduce((a, b) => a + b, 0) / totals.length / 60000) : 0;
         document.getElementById('avgSession').textContent = avgDuration;
       } catch(e) { console.error('Real-time metrics load error:', e); }
     }
