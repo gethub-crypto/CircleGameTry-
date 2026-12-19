@@ -3251,6 +3251,10 @@
     // ==================== АВТОКЛИКЕР ====================
     function startAutoclicker(duration, extendTime = false) {
       if (dualClickActive || cloneEndTime > Date.now()) { showMessage('👥 Clone is active — manual clicking only! Deactivate Clone first.'); return; }
+      if (!extendTime) {
+        trackAnalytics('analytics/autoclicker', { type: 'autoclicker' });
+        trackAnalytics('analytics/boosters', { name: 'autoclicker' });
+      }
       if (autoclickInterval) { clearInterval(autoclickInterval); autoclickInterval = null; }
       if (autoclickActive && extendTime) { autoclickEndTime = Math.max(autoclickEndTime, Date.now()) + duration; }
       else { autoclickActive = true; autoclickEndTime = Date.now() + duration; }
@@ -3261,7 +3265,7 @@
 
     function stopAutoclicker() { if (autoclickInterval) { clearInterval(autoclickInterval); autoclickInterval = null; } autoclickActive = false; autoclickEndTime = 0; updateProfilePanel(); updateAutoclickerShopUI(); savePlayerData(); }
     function stopAllAutoclickers() { stopAutoclicker(); if (instantAutoclickActive) { if (instantAutoclickInterval) { clearInterval(instantAutoclickInterval); instantAutoclickInterval = null; } if (instantAutoclickTimerInterval) { clearInterval(instantAutoclickTimerInterval); instantAutoclickTimerInterval = null; } instantAutoclickActive = false; instantAutoclickEndTime = 0; updateInstantAutoclickTimer(); } }
-    function activateFreeAutoclicker() { if (dualClickActive || cloneEndTime > Date.now()) { showMessage('👥 Clone is active — manual clicking only!'); return; } if (autoclickActive) showMessage("Already active!"); else startAutoclicker(getAutoclickerDuration()); }
+    function activateFreeAutoclicker() { if (dualClickActive || cloneEndTime > Date.now()) { showMessage('👥 Clone is active — manual clicking only!'); return; } if (autoclickActive) showMessage("Already active!"); else { trackAnalytics('analytics/autoclicker', { type: 'free_autoclicker' }); trackAnalytics('analytics/boosters', { name: 'free_autoclicker' }); startAutoclicker(getAutoclickerDuration()); } }
 
     // ==================== INSTANT AUTOCLICK ====================
     function startInstantAutoclick(duration) {
@@ -3284,7 +3288,7 @@
     }
 
     function updateInstantAutoclickButtonState() { const b = document.getElementById('buyInstantAutoclickBtn'); if (!b) return; b.onclick = null; if (dualClickActive || cloneEndTime > Date.now()) { b.disabled = true; b.textContent = '🔒 Blocked by Clone'; b.style.background = '#555'; } else if (!instantAutoclickActive) { b.disabled = false; b.textContent = '⚡ Activate (1 hour)'; b.style.background = ''; b.onclick = buyInstantAutoclick; } }
-    function buyInstantAutoclick() { if (!user) { showMessage(t('signIn')); return; } if (instantAutoclickActive) { showMessage('Already active!'); return; } if (dualClickActive || cloneEndTime > Date.now()) { showMessage('Clone is active! Deactivate it first.'); return; } if (crystals < INSTANT_AUTOCLICK_COST) { showMessage(`Need ${INSTANT_AUTOCLICK_COST} 💎!`); return; } crystals -= INSTANT_AUTOCLICK_COST; savePlayerCrystals(); startInstantAutoclick(INSTANT_AUTOCLICK_DURATION); showMessage(`⚡ Instant Autoclick activated for 1 hour!`); updateProfilePanel(); checkAchievements(); }
+    function buyInstantAutoclick() { if (!user) { showMessage(t('signIn')); return; } if (instantAutoclickActive) { showMessage('Already active!'); return; } if (dualClickActive || cloneEndTime > Date.now()) { showMessage('Clone is active! Deactivate it first.'); return; } if (crystals < INSTANT_AUTOCLICK_COST) { showMessage(`Need ${INSTANT_AUTOCLICK_COST} 💎!`); return; } crystals -= INSTANT_AUTOCLICK_COST; savePlayerCrystals(); trackAnalytics('analytics/autoclicker', { type: 'instant_autoclick' }); trackAnalytics('analytics/boosters', { name: 'instant_autoclick' }); startInstantAutoclick(INSTANT_AUTOCLICK_DURATION); showMessage(`⚡ Instant Autoclick activated for 1 hour!`); updateProfilePanel(); checkAchievements(); }
 
     // ==================== CLONE ====================
     function startClone(duration) {
@@ -3335,7 +3339,7 @@
       else { b.disabled = false; b.textContent = '👥 Activate Clone'; b.style.background = ''; b.onclick = buyClone; }
     }
 
-    function buyClone() { if (!user) { showMessage(t('signIn')); return; } if (cloneEndTime > 0) { showMessage('Clone already active!'); return; } if (instantAutoclickActive) { showMessage('Instant Autoclick is active! Deactivate it first.'); return; } if (crystals < CLONE_COST) { showMessage(`Need ${CLONE_COST} 💎!`); return; } crystals -= CLONE_COST; savePlayerCrystals(); startClone(CLONE_DURATION); showMessage(`👥 Clone activated for 100 minutes! Autoclicker disabled.`); updateProfilePanel(); checkAchievements(); }
+    function buyClone() { if (!user) { showMessage(t('signIn')); return; } if (cloneEndTime > 0) { showMessage('Clone already active!'); return; } if (instantAutoclickActive) { showMessage('Instant Autoclick is active! Deactivate it first.'); return; } if (crystals < CLONE_COST) { showMessage(`Need ${CLONE_COST} 💎!`); return; } crystals -= CLONE_COST; savePlayerCrystals(); trackAnalytics('analytics/boosters', { name: 'clone' }); startClone(CLONE_DURATION); showMessage(`👥 Clone activated for 100 minutes! Autoclicker disabled.`); updateProfilePanel(); checkAchievements(); }
     function activateDualClick() { dualClickActive = true; document.getElementById('secondClickButton').classList.add('visible'); }
     function deactivateDualClick() { dualClickActive = false; document.getElementById('secondClickButton').classList.remove('visible'); }
 
@@ -3482,6 +3486,7 @@
       clearInterval(miniGameTimer); miniGameActive = false; miniGameTimer = null;
       document.getElementById("miniGamePanel").style.display = "none";
       if (!user) return;
+      trackAnalytics('analytics/minigames', { name: 'click-challenge', won: !!won, abandoned: !!leftManually });
       if (won) { 
         score += MINI_GAME_REWARD; 
         savePlayerScore(); 
@@ -4530,11 +4535,22 @@
       }
     }
 
+    // ==================== АНАЛИТИКА СОБЫТИЙ ====================
+    function trackAnalytics(path, obj) {
+      if (!user) return;
+      db.ref(path + '/' + user.uid).push(Object.assign({}, obj, { timestamp: Date.now() })).catch(() => {});
+    }
+
     // ==================== ОНЛАЙН ТАЙМЕР ====================
     function startOnlineTimer() {
       if (onlineTimer) clearInterval(onlineTimer);
       lastOnlinePing = Date.now();
       isPageActive = true;
+      // Presence: пишем себя в online и удаляем при разрыве соединения
+      if (user) {
+        db.ref('online/' + user.uid).onDisconnect().remove().catch(() => {});
+        db.ref('online/' + user.uid).set({ timestamp: firebase.database.ServerValue.TIMESTAMP }).catch(() => {});
+      }
       onlineTimer = setInterval(() => {
         if (document.visibilityState === 'visible' && user) {
           const diff = Math.floor((Date.now() - lastOnlinePing) / 1000);
@@ -4544,6 +4560,7 @@
             updateTaskProgress('activeUser', diff);
             lastOnlinePing = Date.now();
           }
+          db.ref('online/' + user.uid).set({ timestamp: firebase.database.ServerValue.TIMESTAMP }).catch(() => {});
         }
       }, 10000);
     }
